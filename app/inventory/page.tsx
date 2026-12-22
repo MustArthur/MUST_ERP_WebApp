@@ -72,6 +72,7 @@ export default function InventoryPage() {
   const [countRows, setCountRows] = useState<StockCountRow[]>([])
   const [countTitle, setCountTitle] = useState('ตั้งยอดจริง')
   const [showCountModal, setShowCountModal] = useState(false)
+  const [countWarehouses, setCountWarehouses] = useState<{ id: string; name: string }[] | undefined>(undefined)
 
   // Load data on mount
   useEffect(() => {
@@ -124,13 +125,17 @@ export default function InventoryPage() {
   }
 
   // Build stock-count rows (one per item + warehouse). Quantities are summed over lots/locations.
-  const buildCountRows = (items: StockItemWithBalance[], includeEmptyWarehouses: boolean): StockCountRow[] => {
+  const buildCountRows = (items: StockItemWithBalance[], includeEmptyWarehouses: boolean, allWarehousesMode = false): StockCountRow[] => {
     const rows: StockCountRow[] = []
     for (const item of items) {
       const byWarehouse = new Map<string, number>()
       for (const b of stockBalances) {
         if (b.itemId !== item.id) continue
         byWarehouse.set(b.warehouseId, (byWarehouse.get(b.warehouseId) || 0) + b.qty)
+      }
+      // Multi mode: every warehouse gets a row (0 when the item has no balance there yet)
+      if (allWarehousesMode) {
+        allWarehouses.forEach(w => { if (!byWarehouse.has(w.id)) byWarehouse.set(w.id, 0) })
       }
       // An item with no balance yet can be counted into any warehouse
       if (byWarehouse.size === 0 && includeEmptyWarehouses) {
@@ -153,13 +158,15 @@ export default function InventoryPage() {
 
   const handleCountItem = (item: StockItemWithBalance) => {
     setCountTitle(`ตั้งยอดจริง: ${item.code}`)
+    setCountWarehouses(undefined)
     setCountRows(buildCountRows([item], true))
     setShowCountModal(true)
   }
 
   const handleCountAll = () => {
     setCountTitle('ตั้งยอดจริงหลายรายการ')
-    setCountRows(buildCountRows(filteredItems, false))
+    setCountWarehouses(allWarehouses.map(w => ({ id: w.id, name: w.name })))
+    setCountRows(buildCountRows(filteredItems, false, true))
     setShowCountModal(true)
   }
 
@@ -497,6 +504,7 @@ export default function InventoryPage() {
         onClose={handleCountClose}
         title={countTitle}
         rows={countRows}
+        warehouses={countWarehouses}
       />
 
       {/* Item Form Modal (unified with /items page) */}

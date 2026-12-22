@@ -22,6 +22,13 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { cn, formatNumber } from '@/lib/utils'
 import { useInventoryStore } from '@/stores/inventory-store'
@@ -41,21 +48,30 @@ interface StockCountModalProps {
     onClose: () => void
     title: string
     rows: StockCountRow[]
+    /** When given, the user must pick one warehouse first; only that warehouse's rows are shown. */
+    warehouses?: { id: string; name: string }[]
 }
 
 const rowKey = (r: StockCountRow) => `${r.itemId}:${r.warehouseId}`
 
-export function StockCountModal({ isOpen, onClose, title, rows }: StockCountModalProps) {
+export function StockCountModal({ isOpen, onClose, title, rows: allRows, warehouses }: StockCountModalProps) {
     const setStockCounts = useInventoryStore(s => s.setStockCounts)
     // Counted quantity typed by the user, as a string so empty = "not counted"
     const [counted, setCounted] = useState<Record<string, string>>({})
     const [reason, setReason] = useState('')
     const [isSaving, setIsSaving] = useState(false)
+    const [warehouseId, setWarehouseId] = useState('')
+    const needsWarehouse = !!warehouses
+    const rows = useMemo(
+        () => (needsWarehouse ? allRows.filter(r => r.warehouseId === warehouseId) : allRows),
+        [allRows, needsWarehouse, warehouseId]
+    )
 
     useEffect(() => {
         if (isOpen) {
             setCounted({})
             setReason('')
+            setWarehouseId('')
         }
     }, [isOpen])
 
@@ -111,12 +127,28 @@ export function StockCountModal({ isOpen, onClose, title, rows }: StockCountModa
                     </DialogDescription>
                 </DialogHeader>
 
+                {needsWarehouse && (
+                    <div className="space-y-2">
+                        <Label>คลังสินค้า (เลือกก่อนระบุยอด)</Label>
+                        <Select value={warehouseId} onValueChange={setWarehouseId}>
+                            <SelectTrigger>
+                                <SelectValue placeholder="เลือกคลังสินค้า" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {warehouses!.map(w => (
+                                    <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
+                )}
+
                 <div className="rounded-md border">
                     <Table>
                         <TableHeader>
                             <TableRow>
                                 <TableHead>สินค้า</TableHead>
-                                <TableHead>คลัง</TableHead>
+                                {!needsWarehouse && <TableHead>คลัง</TableHead>}
                                 <TableHead className="text-right">ยอดในระบบ</TableHead>
                                 <TableHead className="w-[150px]">ยอดนับจริง</TableHead>
                                 <TableHead className="text-right">ส่วนต่าง</TableHead>
@@ -126,7 +158,7 @@ export function StockCountModal({ isOpen, onClose, title, rows }: StockCountModa
                             {rows.length === 0 && (
                                 <TableRow>
                                     <TableCell colSpan={5} className="text-center text-gray-500 py-6">
-                                        ไม่มีรายการให้ตั้งยอด
+                                        {needsWarehouse && !warehouseId ? 'เลือกคลังสินค้าก่อนระบุยอด' : 'ไม่มีรายการให้ตั้งยอด'}
                                     </TableCell>
                                 </TableRow>
                             )}
@@ -140,7 +172,7 @@ export function StockCountModal({ isOpen, onClose, title, rows }: StockCountModa
                                             <div className="font-medium text-gray-900">{r.itemCode}</div>
                                             <div className="text-xs text-gray-500">{r.itemName}</div>
                                         </TableCell>
-                                        <TableCell className="text-gray-700">{r.warehouseName}</TableCell>
+                                        {!needsWarehouse && <TableCell className="text-gray-700">{r.warehouseName}</TableCell>}
                                         <TableCell className="text-right">
                                             {formatNumber(r.currentQty)} {r.uom}
                                         </TableCell>
