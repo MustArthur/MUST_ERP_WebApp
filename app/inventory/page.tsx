@@ -136,6 +136,12 @@ export default function InventoryPage() {
       // Multi mode: every warehouse gets a row (0 when the item has no balance there yet)
       if (allWarehousesMode) {
         allWarehouses.forEach(w => { if (!byWarehouse.has(w.id)) byWarehouse.set(w.id, 0) })
+        // An item with a default warehouse only appears in other warehouses if it actually has stock there
+        if (item.defaultWarehouseId) {
+          byWarehouse.forEach((qty, wid) => {
+            if (wid !== item.defaultWarehouseId && qty === 0) byWarehouse.delete(wid)
+          })
+        }
       }
       // An item with no balance yet can be counted into any warehouse
       if (byWarehouse.size === 0 && includeEmptyWarehouses) {

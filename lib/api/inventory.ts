@@ -216,7 +216,7 @@ export async function getStockItems(): Promise<StockItem[]> {
         name: item.name,
         type: item.category?.type || 'RAW_MATERIAL',
         uom: item.stock_uom?.code || item.uom?.code || 'PC',
-        defaultWarehouseId: '', // Need to find logic for this
+        defaultWarehouseId: item.default_warehouse_id || '',
         hasBatch: item.track_lot,
         hasExpiry: item.track_expiry,
         shelfLifeDays: item.shelf_life_days,
