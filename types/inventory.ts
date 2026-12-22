@@ -37,6 +37,7 @@ export interface StockItem {
   type: ItemType
   uom: UnitOfMeasure
   defaultWarehouseId: string      // Default warehouse
+  isActive?: boolean              // false = disabled item (hidden from stock count)
   hasBatch: boolean               // Track batch numbers
   hasExpiry: boolean              // Track expiry dates
   shelfLifeDays?: number          // Shelf life in days

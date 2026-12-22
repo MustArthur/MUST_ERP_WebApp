@@ -217,6 +217,7 @@ export async function getStockItems(): Promise<StockItem[]> {
         type: item.category?.type || 'RAW_MATERIAL',
         uom: item.stock_uom?.code || item.uom?.code || 'PC',
         defaultWarehouseId: item.default_warehouse_id || '',
+        isActive: item.is_active !== false,
         hasBatch: item.track_lot,
         hasExpiry: item.track_expiry,
         shelfLifeDays: item.shelf_life_days,

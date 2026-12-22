@@ -172,7 +172,8 @@ export default function InventoryPage() {
   const handleCountAll = () => {
     setCountTitle('ตั้งยอดจริงหลายรายการ')
     setCountWarehouses(allWarehouses.map(w => ({ id: w.id, name: w.name })))
-    setCountRows(buildCountRows(filteredItems, false, true))
+    // Disabled (inactive) items are not counted
+    setCountRows(buildCountRows(filteredItems.filter(i => i.isActive !== false), false, true))
     setShowCountModal(true)
   }
 
