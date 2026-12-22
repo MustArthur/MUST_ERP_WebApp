@@ -13,14 +13,15 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { formatNumber } from '@/lib/utils'
-import { Eye, Clock, AlertTriangle } from 'lucide-react'
+import { Eye, Clock, AlertTriangle, ClipboardCheck } from 'lucide-react'
 
 interface InventoryTableProps {
     items: StockItemWithBalance[]
     onView: (item: StockItemWithBalance) => void
+    onCount?: (item: StockItemWithBalance) => void
 }
 
-export function InventoryTable({ items, onView }: InventoryTableProps) {
+export function InventoryTable({ items, onView, onCount }: InventoryTableProps) {
     const getTypeLabel = (type: string) => {
         switch (type) {
             case 'RAW_MATERIAL':
@@ -94,6 +95,21 @@ export function InventoryTable({ items, onView }: InventoryTableProps) {
                                 {item.isLowStock && <div className="text-xs text-red-500">ต่ำกว่า {item.minStock}</div>}
                             </TableCell>
                             <TableCell>
+                              <div className="flex items-center">
+                                {onCount && (
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        onClick={(e) => {
+                                            e.stopPropagation()
+                                            onCount(item)
+                                        }}
+                                        aria-label="ตั้งยอดจริง"
+                                        title="ตั้งยอดจริง"
+                                    >
+                                        <ClipboardCheck className="w-4 h-4 text-blue-600" />
+                                    </Button>
+                                )}
                                 <Button
                                     variant="ghost"
                                     size="icon"
@@ -106,6 +122,7 @@ export function InventoryTable({ items, onView }: InventoryTableProps) {
                                 >
                                     <Eye className="w-4 h-4 text-gray-500" />
                                 </Button>
+                              </div>
                             </TableCell>
                         </TableRow>
                     ))}

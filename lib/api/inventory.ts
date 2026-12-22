@@ -619,3 +619,43 @@ export async function receiveStock(input: ReceiveStockInput): Promise<void> {
         })
     }
 }
+
+// ==========================================
+// Stock Count (physical count adjustment)
+// ==========================================
+
+export interface StockCountInput {
+    itemId: string
+    warehouseId: string
+    countedQty: number
+}
+
+export interface StockCountResult {
+    item_id: string
+    warehouse_id: string
+    before: number
+    after: number
+    delta: number
+}
+
+/**
+ * Set the counted quantity of items per warehouse. Runs in one DB transaction
+ * (erp_set_stock_counts) — all rows apply or none do. The reason is mandatory.
+ */
+export async function setStockCounts(counts: StockCountInput[], reason: string): Promise<StockCountResult[]> {
+    const { data, error } = await supabase.rpc('erp_set_stock_counts', {
+        p_counts: counts.map(c => ({
+            item_id: c.itemId,
+            warehouse_id: c.warehouseId,
+            counted_qty: c.countedQty,
+        })),
+        p_reason: reason,
+    })
+
+    if (error) {
+        console.error('Error setting stock counts:', error)
+        throw new Error(error.message)
+    }
+
+    return (data || []) as StockCountResult[]
+}

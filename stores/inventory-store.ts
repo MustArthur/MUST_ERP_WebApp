@@ -49,6 +49,7 @@ interface InventoryState {
   // Stock Balance Actions
   fetchStockBalances: () => Promise<void>
   getItemBalance: (itemId: string) => StockBalance[]
+  setStockCounts: (counts: api.StockCountInput[], reason: string) => Promise<api.StockCountResult[]>
 
   // Stock Entry Actions
   fetchStockEntries: () => Promise<void>
@@ -213,6 +214,13 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
 
   getItemBalance: (itemId: string) => {
     return get().stockBalances.filter(b => b.itemId === itemId)
+  },
+
+  // Set physical-count quantities (atomic RPC), then refresh balances
+  setStockCounts: async (counts, reason) => {
+    const results = await api.setStockCounts(counts, reason)
+    await get().fetchStockBalances()
+    return results
   },
 
   // ==========================================

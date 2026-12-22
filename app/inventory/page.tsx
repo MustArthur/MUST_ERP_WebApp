@@ -13,6 +13,8 @@ import {
   InventoryDetailModal,
   InventoryTable,
   WarehouseDetailModal,
+  StockCountModal,
+  type StockCountRow,
 } from '@/components/inventory'
 import { ItemFormModal } from '@/components/items'
 import { TransactionFormModal } from '@/components/transactions'
@@ -21,6 +23,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
+import { useAccessStore } from '@/stores/access-store'
+import { canEdit } from '@/lib/permissions'
 import {
   Search,
   Warehouse as WarehouseIcon,
@@ -30,6 +34,7 @@ import {
   Clock,
   TrendingUp,
   TrendingDown,
+  ClipboardCheck,
 } from 'lucide-react'
 import { getAllItems, getCategories, getUnitsOfMeasure, createItem, updateItem } from '@/lib/api/items'
 
@@ -41,7 +46,11 @@ export default function InventoryPage() {
     inventoryFilters,
     setInventoryFilters,
     isLoading,
+    stockBalances,
+    warehouses: allWarehouses,
   } = useInventoryStore()
+  const access = useAccessStore((s) => s.access)
+  const canCount = canEdit(access, 'inventory')
 
   const warehouses = useWarehousesWithStock()
   const stockItems = useStockItemsWithBalance()
@@ -60,6 +69,9 @@ export default function InventoryPage() {
   const [editingItem, setEditingItem] = useState<Item | null>(null)
   const [showAdjustModal, setShowAdjustModal] = useState(false)
   const [adjustType, setAdjustType] = useState<TransactionType>('ADJUST_IN')
+  const [countRows, setCountRows] = useState<StockCountRow[]>([])
+  const [countTitle, setCountTitle] = useState('ตั้งยอดจริง')
+  const [showCountModal, setShowCountModal] = useState(false)
 
   // Load data on mount
   useEffect(() => {
@@ -107,6 +119,52 @@ export default function InventoryPage() {
 
   const handleAdjustClose = () => {
     setShowAdjustModal(false)
+    fetchStockItems()
+    fetchStockBalances()
+  }
+
+  // Build stock-count rows (one per item + warehouse). Quantities are summed over lots/locations.
+  const buildCountRows = (items: StockItemWithBalance[], includeEmptyWarehouses: boolean): StockCountRow[] => {
+    const rows: StockCountRow[] = []
+    for (const item of items) {
+      const byWarehouse = new Map<string, number>()
+      for (const b of stockBalances) {
+        if (b.itemId !== item.id) continue
+        byWarehouse.set(b.warehouseId, (byWarehouse.get(b.warehouseId) || 0) + b.qty)
+      }
+      // An item with no balance yet can be counted into any warehouse
+      if (byWarehouse.size === 0 && includeEmptyWarehouses) {
+        allWarehouses.forEach(w => byWarehouse.set(w.id, 0))
+      }
+      byWarehouse.forEach((qty, warehouseId) => {
+        rows.push({
+          itemId: item.id,
+          itemCode: item.code,
+          itemName: item.name,
+          warehouseId,
+          warehouseName: allWarehouses.find(w => w.id === warehouseId)?.name || '-',
+          uom: item.uom,
+          currentQty: qty,
+        })
+      })
+    }
+    return rows
+  }
+
+  const handleCountItem = (item: StockItemWithBalance) => {
+    setCountTitle(`ตั้งยอดจริง: ${item.code}`)
+    setCountRows(buildCountRows([item], true))
+    setShowCountModal(true)
+  }
+
+  const handleCountAll = () => {
+    setCountTitle('ตั้งยอดจริงหลายรายการ')
+    setCountRows(buildCountRows(filteredItems, false))
+    setShowCountModal(true)
+  }
+
+  const handleCountClose = () => {
+    setShowCountModal(false)
     fetchStockItems()
     fetchStockBalances()
   }
@@ -180,6 +238,12 @@ export default function InventoryPage() {
                 <TrendingDown className="w-4 h-4 mr-2 text-orange-500" />
                 ปรับลด
               </Button>
+              {canCount && (
+                <Button variant="outline" onClick={handleCountAll}>
+                  <ClipboardCheck className="w-4 h-4 mr-2 text-blue-600" />
+                  ตั้งยอดหลายรายการ
+                </Button>
+              )}
               <Button onClick={handleAddItem}>
                 <Plus className="w-5 h-5 mr-2" />
                 เพิ่มสินค้าใหม่
@@ -381,6 +445,7 @@ export default function InventoryPage() {
               <InventoryTable
                 items={filteredItems}
                 onView={handleViewItem}
+                onCount={canCount ? handleCountItem : undefined}
               />
             )}
 
@@ -424,6 +489,14 @@ export default function InventoryPage() {
         isOpen={showAdjustModal}
         onClose={handleAdjustClose}
         defaultType={adjustType}
+      />
+
+      {/* Stock Count Modal */}
+      <StockCountModal
+        isOpen={showCountModal}
+        onClose={handleCountClose}
+        title={countTitle}
+        rows={countRows}
       />
 
       {/* Item Form Modal (unified with /items page) */}
