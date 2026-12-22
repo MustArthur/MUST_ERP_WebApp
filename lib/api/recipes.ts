@@ -33,10 +33,26 @@ export async function getRecipes(status?: string): Promise<Recipe[]> {
 
     // Get recipe lines separately
     const recipeIds = recipes.map(r => r.id)
-    const { data: lines } = await supabase
-        .from('recipe_lines')
-        .select('*')
-        .in('recipe_id', recipeIds)
+    // Paginate: PostgREST caps a single response at 1000 rows, and the total
+    // number of recipe_lines (all versions) can exceed that, silently dropping
+    // lines of the newest recipes.
+    const lines: any[] = []
+    const PAGE_SIZE = 1000
+    for (let from = 0; ; from += PAGE_SIZE) {
+        const { data: page, error: linesError } = await supabase
+            .from('recipe_lines')
+            .select('*')
+            .in('recipe_id', recipeIds)
+            .order('recipe_id')
+            .order('line_no')
+            .range(from, from + PAGE_SIZE - 1)
+        if (linesError) {
+            console.error('Error fetching recipe lines:', linesError)
+            throw linesError
+        }
+        lines.push(...(page || []))
+        if (!page || page.length < PAGE_SIZE) break
+    }
 
     // Get unique item IDs from both recipes (output items) and lines
     const outputItemIds = recipes.map(r => r.output_item_id).filter(Boolean)
