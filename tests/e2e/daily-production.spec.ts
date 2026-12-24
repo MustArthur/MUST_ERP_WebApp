@@ -126,3 +126,39 @@ test('ผลิตวันนี้: สิทธิ์ดูอย่างเ
     await expect(page.getByLabel(`จำนวน Batch ${NAME}`, { exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'อัตราแปลง' })).toHaveCount(0)
 })
+
+test('อัตราแปลง: กรอกจำนวนที่ทำได้ต่อวัตถุดิบ 1 หน่วย แล้วบันทึกเป็นอัตราที่ต่ำกว่า 1', async ({ page }, testInfo) => {
+    await mockApi(page, 'edit')
+    let saved: Record<string, unknown> | null = null
+    await page.route('**/rest/v1/material_conversions*', route => {
+        if (route.request().method() === 'GET') return route.fulfill({ json: saved ? [saved] : [] })
+        saved = route.request().postDataJSON()
+        return route.fulfill({ status: 201 })
+    })
+    await page.goto('/production')
+
+    const dialog = page.getByRole('dialog')
+    const ratio = dialog.getByLabel('จำนวนวัตถุดิบต่อ 1 L ของ Almond Milk')
+    const yieldQty = dialog.getByLabel('จำนวน Almond Milk ที่ทำได้ต่อวัตถุดิบ 1 หน่วย')
+
+    await page.getByRole('button', { name: 'อัตราแปลง' }).click()
+    await dialog.getByRole('combobox').first().click()
+    await page.getByPlaceholder('พิมพ์รหัสหรือชื่อ...').fill('RM-ALMOND')
+    await page.getByText(/^RM-ALMOND - /).click()
+    await expect(page.getByPlaceholder('พิมพ์รหัสหรือชื่อ...')).toBeHidden()
+    await yieldQty.fill('115.5')
+    await expect(ratio).toHaveValue('0.008658')
+    await page.setViewportSize({ width: 393, height: 851 })
+    await page.screenshot({ path: testInfo.outputPath('conversion-mobile.png') })
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.screenshot({ path: testInfo.outputPath('conversion.png') })
+    await dialog.getByRole('button', { name: 'บันทึก' }).click()
+    await expect(dialog).toBeHidden()
+    expect(saved).toMatchObject({ source_qty_per_unit: 0.008658 })
+
+    // Reopening shows the number that was typed, and the other field works both ways
+    await page.getByRole('button', { name: 'อัตราแปลง' }).click()
+    await expect(yieldQty).toHaveValue('115.5')
+    await ratio.fill('0.01')
+    await expect(yieldQty).toHaveValue('100')
+})
