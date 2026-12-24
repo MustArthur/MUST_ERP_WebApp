@@ -130,7 +130,7 @@ export async function getWarehouseStock(warehouseId: string): Promise<WarehouseS
             units_of_measure:uom_id (id, code, name)
         `)
         .eq('warehouse_id', warehouseId)
-        .gt('qty_on_hand', 0)
+        .neq('qty_on_hand', 0) // negative = used more than recorded, must stay visible
 
     if (error) {
         console.error('Error fetching warehouse stock:', error)

@@ -21,7 +21,7 @@ import { ReceivingService } from '@/lib/services/receiving-service'
 import { QCService } from '@/lib/services/qc-service'
 import { createClient } from '@/lib/supabase/client'
 import { receiveStock } from '@/lib/api/inventory'
-import { voidTransaction, getActiveTransactionsByReference } from '@/lib/api/inventory-transactions'
+import { convertToStockUnits, voidTransaction, getActiveTransactionsByReference } from '@/lib/api/inventory-transactions'
 
 const supabase = createClient()
 
@@ -202,6 +202,9 @@ export const useReceivingStore = create<ReceivingState>((set, get) => ({
       const receipt = await ReceivingService.getReceiptById(id)
       if (!receipt) throw new Error('Receipt not found')
 
+      // Fail on an unconvertible unit now, before any status changes
+      await convertToStockUnits(receipt.items.map(i => ({ itemId: i.itemId, qty: i.qtyReceived, uomId: i.uomId })))
+
       // Check if any items need QC
       const itemsRequiringQC = receipt.items.filter(item => item.qcStatus === 'PENDING')
 
@@ -283,6 +286,9 @@ export const useReceivingStore = create<ReceivingState>((set, get) => ({
       // Get receipt first to update stock
       const receipt = await ReceivingService.getReceiptById(id)
       if (!receipt) throw new Error('Receipt not found')
+
+      // Fail on an unconvertible unit now, before any status changes
+      await convertToStockUnits(receipt.items.map(i => ({ itemId: i.itemId, qty: i.qtyReceived, uomId: i.uomId })))
 
       // Update status to COMPLETED
       await ReceivingService.updateStatus(id, 'COMPLETED')

@@ -42,8 +42,8 @@ interface Item {
     id: string
     code: string
     name: string
-    baseUomId: string
-    baseUomCode: string
+    stockUomId: string
+    stockUomCode: string
 }
 
 interface Lot {

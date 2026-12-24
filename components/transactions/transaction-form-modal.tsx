@@ -166,6 +166,7 @@ export function TransactionFormModal({ isOpen, onClose, defaultType }: Transacti
     const needsFromLocation = ['ISSUE', 'TRANSFER', 'ADJUST_OUT', 'PRODUCTION_OUT', 'SCRAP'].includes(watchedType)
     const needsToLocation = ['RECEIVE', 'TRANSFER', 'ADJUST_IN', 'PRODUCTION_IN', 'RETURN'].includes(watchedType)
     const watchedFromLocation = watch('fromLocationId')
+    const selectedUom = items.find(i => i.id === watchedItem)?.stockUomCode
 
     // Fetch stock balance when dependencies change
     useEffect(() => {
@@ -187,7 +188,7 @@ export function TransactionFormModal({ isOpen, onClose, defaultType }: Transacti
                 toWarehouseId: data.toWarehouseId || undefined,
                 toLocationId: data.toLocationId || undefined,
                 qty: data.qty,
-                uomId: selectedItem?.baseUomId || '',
+                uomId: selectedItem?.stockUomId || '',
                 unitCost: data.unitCost || 0,
                 notes: data.notes || undefined,
             })
@@ -239,7 +240,7 @@ export function TransactionFormModal({ isOpen, onClose, defaultType }: Transacti
                             options={items.map(item => ({
                                 value: item.id,
                                 label: `${item.code} - ${item.name}`,
-                                description: item.baseUomCode || undefined
+                                description: item.stockUomCode || undefined
                             }))}
                             value={watchedItem}
                             onValueChange={(v) => setValue('itemId', v)}
@@ -347,10 +348,10 @@ export function TransactionFormModal({ isOpen, onClose, defaultType }: Transacti
 
                     {/* Quantity (Cost removed as per user request) */}
                     <div className="space-y-2">
-                        <Label>จำนวน *</Label>
+                        <Label>จำนวน{selectedUom ? ` (${selectedUom})` : ''} *</Label>
                         <Input
                             type="number"
-                            step="1"
+                            step="any"
                             {...register('qty', { valueAsNumber: true })}
                             placeholder="0"
                             className={
@@ -361,7 +362,7 @@ export function TransactionFormModal({ isOpen, onClose, defaultType }: Transacti
                         />
                         {needsFromLocation && watchedFromWarehouse && (
                             <p className={`text-xs ${currentStock === 0 ? 'text-red-500 font-bold' : 'text-gray-500'}`}>
-                                คงเหลือ: {currentStock.toLocaleString()} {items.find(i => i.id === watchedItem)?.baseUomCode}
+                                คงเหลือ: {currentStock.toLocaleString()} {selectedUom}
                             </p>
                         )}
                         {errors.qty && (

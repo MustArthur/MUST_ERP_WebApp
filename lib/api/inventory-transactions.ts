@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import { InventoryTransaction, CreateTransactionInput, TransactionType } from '@/types/inventory-transaction'
+import { roundStockQty, toStockQty } from '@/lib/stock-units'
 
 /**
  * Generate transaction number
@@ -99,11 +100,64 @@ export async function getAllTransactions(): Promise<InventoryTransaction[]> {
     }))
 }
 
+export interface StockUnitLine {
+    itemId: string
+    qty: number
+    uomId?: string
+}
+
 /**
- * Create a new inventory transaction
+ * Convert quantities to each item's stock unit, the only unit stock_on_hand uses.
+ * Lines without a uomId are taken to be in the stock unit already.
+ * Throws before anything is written if a unit cannot be converted.
  */
-export async function createTransaction(input: CreateTransactionInput): Promise<InventoryTransaction | null> {
-    const totalCost = (input.qty || 0) * (input.unitCost || 0)
+export async function convertToStockUnits(lines: StockUnitLine[]): Promise<{ qty: number; uomId: string }[]> {
+    const itemIds = Array.from(new Set(lines.map(l => l.itemId)))
+    const [itemsResult, uomsResult] = await Promise.all([
+        supabase
+            .from('items')
+            .select('id, code, name, base_uom_id, stock_uom_id, stock_conversion_factor')
+            .in('id', itemIds),
+        supabase.from('units_of_measure').select('id, code'),
+    ])
+    if (itemsResult.error) throw new Error(itemsResult.error.message)
+    if (uomsResult.error) throw new Error(uomsResult.error.message)
+
+    const uomCode = new Map((uomsResult.data || []).map(u => [u.id as string, u.code as string]))
+    const itemById = new Map((itemsResult.data || []).map(i => [i.id as string, i]))
+
+    return lines.map(line => {
+        const item = itemById.get(line.itemId)
+        if (!item) throw new Error('ไม่พบข้อมูลสินค้า')
+        const stockUomId: string = item.stock_uom_id || item.base_uom_id
+        if (!line.uomId || line.uomId === stockUomId) return { qty: line.qty, uomId: stockUomId }
+
+        const from = uomCode.get(line.uomId) || ''
+        const stock = uomCode.get(stockUomId) || ''
+        const converted = toStockQty(line.qty, from, {
+            baseUomCode: uomCode.get(item.base_uom_id) || '',
+            stockUomCode: stock,
+            stockConversionFactor: Number(item.stock_conversion_factor),
+        })
+        if (converted === null) {
+            throw new Error(`${item.code}: แปลงหน่วย ${from} เป็นหน่วยสต็อก ${stock} ไม่ได้ กรุณาใช้หน่วย ${stock} หรือตั้งตัวแปลงหน่วยที่หน้าสินค้า`)
+        }
+        return { qty: roundStockQty(converted), uomId: stockUomId }
+    })
+}
+
+/**
+ * Create a new inventory transaction. The quantity is stored in the item's stock unit.
+ */
+export async function createTransaction(rawInput: CreateTransactionInput): Promise<InventoryTransaction | null> {
+    const totalCost = (rawInput.qty || 0) * (rawInput.unitCost || 0)
+    const [stock] = await convertToStockUnits([rawInput])
+    const input: CreateTransactionInput = {
+        ...rawInput,
+        qty: stock.qty,
+        uomId: stock.uomId,
+        unitCost: stock.qty === rawInput.qty || !stock.qty ? rawInput.unitCost : totalCost / stock.qty,
+    }
 
     // Retry on transaction_no collision (unique violation, Postgres code 23505) —
     // the number is randomly generated, so a rare collision under concurrent/rapid
@@ -277,12 +331,13 @@ export async function getLocationsByWarehouse(warehouseId: string): Promise<{ id
 /**
  * Get items for dropdown
  */
-export async function getItemsForTransaction(): Promise<{ id: string; code: string; name: string; baseUomId: string; baseUomCode: string }[]> {
+export async function getItemsForTransaction(): Promise<{ id: string; code: string; name: string; stockUomId: string; stockUomCode: string }[]> {
     const { data, error } = await supabase
         .from('items')
         .select(`
-            id, code, name, base_uom_id,
-            units_of_measure:base_uom_id (code)
+            id, code, name, base_uom_id, stock_uom_id,
+            base_uom:base_uom_id (code),
+            stock_uom:stock_uom_id (code)
         `)
         .eq('is_active', true)
         .order('code')
@@ -296,8 +351,8 @@ export async function getItemsForTransaction(): Promise<{ id: string; code: stri
         id: i.id,
         code: i.code,
         name: i.name,
-        baseUomId: i.base_uom_id,
-        baseUomCode: (i.units_of_measure as any)?.code || ''
+        stockUomId: i.stock_uom_id || i.base_uom_id,
+        stockUomCode: (i.stock_uom as any)?.code || (i.base_uom as any)?.code || ''
     }))
 }
 
@@ -433,6 +488,26 @@ export async function voidTransaction(transactionId: string): Promise<InventoryT
         throw new Error('รายการนี้ถูกยกเลิกไปแล้ว')
     }
 
+    // One production run deducts many materials; undoing a single row would leave it half-deducted
+    if (original.reference_type === 'DAILY_PRODUCTION') {
+        throw new Error('รายการนี้มาจากการผลิตประจำวัน กรุณายกเลิกที่หน้า การผลิต > ผลิตวันนี้')
+    }
+
+    // Receipts made before quantities were converted are recorded in the purchase unit
+    let stockQty: number = original.qty
+    let stockUomId: string | undefined = original.uom_id || undefined
+    if (original.reference_type === 'PURCHASE_RECEIPT') {
+        try {
+            const [stock] = await convertToStockUnits([
+                { itemId: original.item_id, qty: original.qty, uomId: stockUomId },
+            ])
+            stockQty = stock.qty
+            stockUomId = stock.uomId
+        } catch (conversionError) {
+            console.warn('Voiding in the recorded unit:', conversionError)
+        }
+    }
+
     // 2. Determine reverse transaction type
     const reverseTypeMap: Record<string, TransactionType> = {
         'RECEIVE': 'ISSUE',
@@ -462,9 +537,9 @@ export async function voidTransaction(transactionId: string): Promise<InventoryT
         fromLocationId: original.to_location_id || undefined,
         toWarehouseId: original.from_warehouse_id || undefined,
         toLocationId: original.from_location_id || undefined,
-        qty: original.qty,
-        uomId: original.uom_id || undefined,
-        unitCost: original.unit_cost || 0,
+        qty: stockQty,
+        uomId: stockUomId,
+        unitCost: stockQty ? (original.qty * (original.unit_cost || 0)) / stockQty : 0,
         referenceType: 'VOID',
         referenceId: original.id,
         notes: `ยกเลิกรายการ ${original.transaction_no}`,
