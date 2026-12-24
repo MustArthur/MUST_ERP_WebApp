@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { Check, ChevronLeft, ChevronRight, Copy, Minus, Plus, Save, Settings2 } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Copy, ListOrdered, Minus, Plus, Save, Settings2 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
     AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -9,12 +9,14 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { addDays, bangkokToday, formatThaiDate, isBlocking, isShort, MAX_BACKDATE_DAYS } from '@/lib/daily-production'
+import { addDays, arrangeFlavours, bangkokToday, formatThaiDate, isBlocking, isShort, MAX_BACKDATE_DAYS } from '@/lib/daily-production'
+import { getFlavourPrefs } from '@/lib/api/daily-production'
 import { selectActiveRecipes } from '@/lib/production-planning'
 import { cn } from '@/lib/utils'
 import { openLines, useDailyProductionStore } from '@/stores/daily-production-store'
 import { useRecipeStore } from '@/stores/recipe-store'
-import { DailyProduction } from '@/types/daily-production'
+import { DailyProduction, FlavourPref } from '@/types/daily-production'
+import { ArrangeFlavoursDialog } from './arrange-flavours-dialog'
 import { ConfirmProductionDialog } from './confirm-production-dialog'
 import { ConversionDialog } from './conversion-dialog'
 import { MaterialTable } from './material-table'
@@ -34,6 +36,9 @@ export function DailyProductionPanel({ canEdit }: { canEdit: boolean }) {
     const [isCancelling, setIsCancelling] = useState(false)
     const [showConversions, setShowConversions] = useState(false)
 
+    const [prefs, setPrefs] = useState<FlavourPref[]>([])
+    const [showArrange, setShowArrange] = useState(false)
+
     const today = bangkokToday()
     const isDirty = Object.keys(edits).length > 0
     const isEditableDate = date >= addDays(today, -MAX_BACKDATE_DAYS)
@@ -42,6 +47,9 @@ export function DailyProductionPanel({ canEdit }: { canEdit: boolean }) {
     useEffect(() => {
         void load()
         void fetchRecipes()
+        getFlavourPrefs()
+            .then(setPrefs)
+            .catch(e => toast.error(errorText(e, 'โหลดรายการสูตรไม่สำเร็จ')))
     }, [load, fetchRecipes])
 
     useEffect(() => {
@@ -63,15 +71,17 @@ export function DailyProductionPanel({ canEdit }: { canEdit: boolean }) {
         for (const run of runs) {
             if (!list.some(f => f.code === run.recipeCode)) list.push({ code: run.recipeCode, name: run.recipeCode })
         }
-        // Plain comparison keeps product lines together (BOM-CK-, BOM-CKL-, BOM-CKS-); localeCompare ignores the dashes
-        return list.sort((a, b) => (a.code < b.code ? -1 : 1))
-    }, [recipes, runs])
+        return arrangeFlavours(list, prefs)
+    }, [recipes, runs, prefs])
 
     const runByCode = useMemo(() => new Map(runs.map(r => [r.recipeCode, r])), [runs])
     const batchesOf = (code: string) => edits[code] ?? runByCode.get(code)?.plannedBatches ?? 0
     const nameOf = (code: string) => flavours.find(f => f.code === code)?.name ?? code
 
-    const rows = onlyPlanned ? flavours.filter(f => batchesOf(f.code) > 0) : flavours
+    // A hidden flavour still shows on a day that already has it planned or produced
+    const visible = flavours.filter(f => !f.hidden || runByCode.has(f.code) || f.code in edits)
+    const rows = onlyPlanned ? visible.filter(f => batchesOf(f.code) > 0) : visible
+    const hiddenCount = flavours.length - visible.length
     const waiting = openLines(runs, edits)
     const done = runs.filter(r => r.status === 'DONE')
     const problems = requirements.filter(m => isShort(m) || isBlocking(m)).length
@@ -176,16 +186,23 @@ export function DailyProductionPanel({ canEdit }: { canEdit: boolean }) {
                                     </a>
                                 )}
                             </div>
-                            <Button variant={onlyPlanned ? 'default' : 'outline'} size="sm" aria-pressed={onlyPlanned} onClick={() => setOnlyPlanned(v => !v)}>
-                                เฉพาะในแผน
-                            </Button>
+                            <div className="flex gap-2">
+                                {canEdit && (
+                                    <Button variant="outline" size="sm" disabled={recipesLoading && recipes.length === 0} onClick={() => setShowArrange(true)}>
+                                        <ListOrdered className="mr-2 h-4 w-4" />จัดรายการสูตร
+                                    </Button>
+                                )}
+                                <Button variant={onlyPlanned ? 'default' : 'outline'} size="sm" aria-pressed={onlyPlanned} onClick={() => setOnlyPlanned(v => !v)}>
+                                    เฉพาะในแผน
+                                </Button>
+                            </div>
                         </div>
 
                         {(isLoading && runs.length === 0) || (recipesLoading && recipes.length === 0) ? (
                             <p className="p-10 text-center text-sm text-gray-500">กำลังโหลด...</p>
                         ) : rows.length === 0 ? (
                             <p className="p-10 text-center text-sm text-gray-500">
-                                {onlyPlanned ? 'ยังไม่มีรสในแผนของวันนี้' : 'ยังไม่มีสูตรที่ใช้งานอยู่'}
+                                {onlyPlanned ? 'ยังไม่มีรสในแผนของวันนี้' : hiddenCount ? 'ซ่อนสูตรไว้ทั้งหมด กด “จัดรายการสูตร” เพื่อเลือก' : 'ยังไม่มีสูตรที่ใช้งานอยู่'}
                             </p>
                         ) : (
                             <ul className="divide-y divide-gray-100">
@@ -250,6 +267,10 @@ export function DailyProductionPanel({ canEdit }: { canEdit: boolean }) {
                             </ul>
                         )}
 
+                        {hiddenCount > 0 && !onlyPlanned && (
+                            <p className="border-t px-4 py-2 text-xs text-gray-500">ซ่อนอยู่ {hiddenCount} รส</p>
+                        )}
+
                         {isDirty && (
                             <div className="sticky bottom-0 flex items-center justify-between gap-3 rounded-b-xl border-t bg-white px-4 py-3">
                                 <span className="text-sm text-amber-700">มีการแก้ไขที่ยังไม่บันทึก</span>
@@ -294,6 +315,13 @@ export function DailyProductionPanel({ canEdit }: { canEdit: boolean }) {
                     run={confirming}
                     recipeName={nameOf(confirming.recipeCode)}
                     onClose={() => setConfirming(null)}
+                />
+            )}
+            {showArrange && (
+                <ArrangeFlavoursDialog
+                    items={flavours}
+                    onClose={() => setShowArrange(false)}
+                    onSaved={setPrefs}
                 />
             )}
             {showConversions && (

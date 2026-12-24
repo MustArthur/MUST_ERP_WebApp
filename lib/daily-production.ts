@@ -1,4 +1,4 @@
-import { MaterialRequirement } from '@/types/daily-production'
+import { FlavourPref, MaterialRequirement } from '@/types/daily-production'
 
 export const MAX_BACKDATE_DAYS = 7
 
@@ -28,6 +28,16 @@ export function isShort(m: MaterialRequirement): boolean {
 
 export function isBlocking(m: MaterialRequirement): boolean {
     return m.status === 'NO_FACTOR' || m.status === 'NO_WAREHOUSE'
+}
+
+/** Arranged recipes first; new ones follow in code order so they never go missing */
+export function arrangeFlavours<T extends { code: string }>(flavours: T[], prefs: FlavourPref[]): (T & { hidden: boolean })[] {
+    const byCode = new Map(prefs.map(p => [p.recipeCode, p]))
+    const order = (code: string) => byCode.get(code)?.sortOrder ?? Number.MAX_SAFE_INTEGER
+    // Plain comparison keeps product lines together (BOM-CK-, BOM-CKL-, BOM-CKS-); localeCompare ignores the dashes
+    return [...flavours]
+        .sort((a, b) => order(a.code) - order(b.code) || (a.code < b.code ? -1 : 1))
+        .map(f => ({ ...f, hidden: byCode.get(f.code)?.isHidden ?? false }))
 }
 
 /** Things to act on first, then by code */

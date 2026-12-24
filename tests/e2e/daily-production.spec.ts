@@ -20,6 +20,7 @@ async function mockApi(page: Page, level: 'edit' | 'view') {
     await page.route('**/rest/v1/rpc/erp_my_access', route =>
         route.fulfill({ json: { status: 'active', is_admin: false, permissions: { production: level } } })
     )
+    await page.route('**/rest/v1/production_recipe_prefs*', route => route.fulfill({ json: [] }))
     await page.route('**/rest/v1/daily_productions*', route => {
         const date = new URL(route.request().url()).searchParams.getAll('production_date')[0]?.slice(4)
         return route.fulfill({ json: state.runs.filter(r => r.production_date === date) })
@@ -161,4 +162,49 @@ test('อัตราแปลง: กรอกจำนวนที่ทำไ
     await expect(yieldQty).toHaveValue('115.5')
     await ratio.fill('0.01')
     await expect(yieldQty).toHaveValue('100')
+})
+
+test('จัดรายการสูตร: ซ่อนรสและเรียงลำดับ แล้วจำค่าไว้', async ({ page, problems }, testInfo) => {
+    await mockApi(page, 'edit')
+    let saved: { recipe_code: string; sort_order: number; is_hidden: boolean }[] = []
+    await page.route('**/rest/v1/production_recipe_prefs*', route => {
+        if (route.request().method() === 'GET') return route.fulfill({ json: saved })
+        saved = route.request().postDataJSON()
+        return route.fulfill({ status: 201 })
+    })
+    await page.goto('/production')
+    const codes = page.locator('li p.text-xs')
+    await expect(page.getByText(NAME, { exact: true })).toBeVisible()
+    const before = await codes.allTextContents()
+
+    await page.getByRole('button', { name: 'จัดรายการสูตร' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: `เลื่อน ${NAME} ขึ้น` }).click()
+    await dialog.getByRole('checkbox', { name: `แสดง ${NAME}` }).uncheck()
+    // Drag the last recipe to the top
+    const handles = dialog.getByRole('button', { name: /^ลาก / })
+    await handles.last().scrollIntoViewIfNeeded()
+    await handles.last().focus()
+    await page.keyboard.press('Space')
+    for (let i = 1; i < before.length; i++) {
+        await page.keyboard.press('ArrowUp')
+        await page.waitForTimeout(60)
+    }
+    await page.keyboard.press('Space')
+    await page.screenshot({ path: testInfo.outputPath('arrange.png') })
+    await dialog.getByRole('button', { name: 'บันทึก' }).click()
+    await expect(dialog).toBeHidden()
+
+    expect(saved).toHaveLength(before.length)
+    expect(saved.find(p => p.recipe_code === CODE)).toMatchObject({ is_hidden: true })
+    await expect(page.getByText('ซ่อนอยู่ 1 รส')).toBeVisible()
+    await expect(codes.first()).toHaveText(before[before.length - 1])
+
+    await page.reload()
+    await expect(codes.first()).toHaveText(before[before.length - 1])
+    await expect(page.getByText(NAME, { exact: true })).toHaveCount(0)
+    await page.setViewportSize({ width: 393, height: 851 })
+    await page.getByRole('button', { name: 'จัดรายการสูตร' }).click()
+    await page.screenshot({ path: testInfo.outputPath('arrange-mobile.png') })
+    expect(problems.errors, problems.errors.join('\n')).toEqual([])
 })

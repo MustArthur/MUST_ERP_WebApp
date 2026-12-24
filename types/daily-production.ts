@@ -53,6 +53,12 @@ export interface DailyStockRow {
     minStock: number
 }
 
+export interface FlavourPref {
+    recipeCode: string
+    sortOrder: number
+    isHidden: boolean
+}
+
 export interface MaterialConversion {
     itemId: string
     itemCode: string

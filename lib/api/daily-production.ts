@@ -4,6 +4,7 @@ import {
     ConversionSourceItem,
     DailyProduction,
     DailyStockRow,
+    FlavourPref,
     MaterialConversion,
     MaterialRequirement,
 } from '@/types/daily-production'
@@ -124,6 +125,23 @@ export async function getDailyStockSummary(date: string): Promise<DailyStockRow[
 // ==========================================
 // Semi-product -> raw material ratios
 // ==========================================
+
+export async function getFlavourPrefs(): Promise<FlavourPref[]> {
+    const { data, error } = await supabase.from('production_recipe_prefs').select('recipe_code, sort_order, is_hidden')
+    // Before migration 018 every recipe shows in code order, so a missing table is not an error
+    if (error?.code === 'PGRST205' || error?.code === '42P01') return []
+    if (error) fail('Error fetching recipe preferences', error)
+    return (data || []).map(r => ({ recipeCode: r.recipe_code, sortOrder: r.sort_order, isHidden: r.is_hidden }))
+}
+
+export async function saveFlavourPrefs(prefs: FlavourPref[]): Promise<void> {
+    const updatedAt = new Date().toISOString()
+    const { error } = await supabase.from('production_recipe_prefs').upsert(
+        prefs.map(p => ({ recipe_code: p.recipeCode, sort_order: p.sortOrder, is_hidden: p.isHidden, updated_at: updatedAt }))
+    )
+    if (error?.code === 'PGRST205') throw new Error('ยังไม่ได้ติดตั้งฐานข้อมูลของรายการสูตร (migration 018)')
+    if (error) fail('Error saving recipe preferences', error)
+}
 
 export async function getMaterialConversions(): Promise<{
     conversions: MaterialConversion[]
